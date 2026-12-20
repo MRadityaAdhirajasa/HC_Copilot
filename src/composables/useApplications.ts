@@ -13,7 +13,7 @@ import {
 } from '@/lib/fallbackScorer';
 import { useAuth } from '@/composables/useAuth';
 import { useJobs } from '@/composables/useJobs';
-import type { Application, ScreeningMode } from '@/types';
+import type { Application, EmploymentType, ScreeningMode } from '@/types';
 
 const applications = ref<Application[]>(
   isSupabaseConfigured ? [] : INITIAL_DEMO_APPLICATIONS.map((a) => ({ ...a })),
@@ -36,6 +36,86 @@ function triggerBlobDownload(blob: Blob, fileName: string): void {
 const batchScreeningLoading = ref(false);
 const screeningMode = ref<ScreeningMode>('fallback');
 const screeningModel = ref<string>('gemini-2.5-flash');
+
+interface MyApplicationRpcRow {
+  id: string;
+  job_id: string;
+  applicant_id: string;
+  applicant_name: string;
+  applicant_email: string;
+  portfolio_url: string | null;
+  years_experience: number;
+  cv_file_path: string;
+  cv_file_name: string;
+  created_at: string;
+  job_title: string | null;
+  job_department: string | null;
+  job_location: string | null;
+  job_employment_type: EmploymentType | null;
+}
+
+function toApplicantSafeApplication(
+  row: Pick<
+    Application,
+    | 'id'
+    | 'job_id'
+    | 'applicant_id'
+    | 'applicant_name'
+    | 'applicant_email'
+    | 'portfolio_url'
+    | 'years_experience'
+    | 'cv_file_path'
+    | 'cv_file_name'
+    | 'created_at'
+    | 'job'
+  >,
+): Application {
+  return {
+    id: row.id,
+    job_id: row.job_id,
+    applicant_id: row.applicant_id,
+    applicant_name: row.applicant_name,
+    applicant_email: row.applicant_email,
+    portfolio_url: row.portfolio_url ?? null,
+    years_experience: row.years_experience,
+    cv_file_path: row.cv_file_path,
+    cv_file_name: row.cv_file_name,
+    cv_extracted_text: null,
+    technical_score: null,
+    matched_skills: [],
+    missing_skills: [],
+    summary_reason: null,
+    status: 'Pending',
+    screening_mode: null,
+    screened_at: null,
+    created_at: row.created_at,
+    job: row.job,
+  };
+}
+
+function mapRpcRowToApplication(row: MyApplicationRpcRow): Application {
+  return toApplicantSafeApplication({
+    id: row.id,
+    job_id: row.job_id,
+    applicant_id: row.applicant_id,
+    applicant_name: row.applicant_name,
+    applicant_email: row.applicant_email,
+    portfolio_url: row.portfolio_url,
+    years_experience: row.years_experience,
+    cv_file_path: row.cv_file_path,
+    cv_file_name: row.cv_file_name,
+    created_at: row.created_at,
+    job: row.job_title
+      ? {
+          id: row.job_id,
+          title: row.job_title,
+          department: row.job_department || '',
+          location: row.job_location || '',
+          employment_type: row.job_employment_type || 'Full-time',
+        }
+      : undefined,
+  });
+}
 
 function attachJobMetadata(items: Application[]): Application[] {
   const { jobs } = useJobs();
@@ -84,17 +164,16 @@ export function useApplications() {
     loading.value = true;
     try {
       if (supabase && profile.value) {
-        const { data, error } = await supabase
-          .from('applications')
-          .select('*, job:jobs(id, title, department, location, employment_type)')
-          .eq('applicant_id', profile.value.id)
-          .order('created_at', { ascending: false });
+        const { data, error } = await supabase.rpc('get_my_applications');
         if (error) throw new Error(error.message);
-        applications.value = (data as Application[]) ?? [];
-        return applications.value;
+        const rows = ((data as MyApplicationRpcRow[] | null) ?? []).map(mapRpcRowToApplication);
+        applications.value = rows;
+        return rows;
       }
       const userId = profile.value?.id;
-      return attachJobMetadata(applications.value.filter((a) => a.applicant_id === userId));
+      return attachJobMetadata(applications.value.filter((a) => a.applicant_id === userId)).map(
+        toApplicantSafeApplication,
+      );
     } finally {
       loading.value = false;
     }
@@ -166,7 +245,9 @@ export function useApplications() {
           cv_file_name: input.cvFile.name,
           status: 'Pending',
         })
-        .select('*, job:jobs(id, title, department, location, employment_type)')
+        .select(
+          'id, job_id, applicant_id, applicant_name, applicant_email, portfolio_url, years_experience, cv_file_path, cv_file_name, created_at, job:jobs(id, title, department, location, employment_type)',
+        )
         .single();
 
       if (insertErr || !data) {
@@ -178,7 +259,7 @@ export function useApplications() {
         throw new Error(insertErr?.message || 'Gagal mengirim lamaran.');
       }
 
-      const created = data as Application;
+      const created = toApplicantSafeApplication(data as unknown as Application);
       applications.value = [created, ...applications.value];
       return created;
     }

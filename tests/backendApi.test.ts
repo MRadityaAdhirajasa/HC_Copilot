@@ -401,7 +401,16 @@ describe('screenAndPersistApplication & screenBatchAndPersist', () => {
       updates,
     });
 
-    const screened = await screenAndPersistApplication(fakeClient, appId, ownerApplicant, {
+    // Applicants (including the owner) must NOT be able to trigger or view screening results
+    await expect(
+      screenAndPersistApplication(fakeClient, appId, ownerApplicant, { env: { GEMINI_API_KEY: '' } }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    await expect(
+      screenAndPersistApplication(fakeClient, appId, otherApplicant, { env: { GEMINI_API_KEY: '' } }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    const screened = await screenAndPersistApplication(fakeClient, appId, hrUser, {
       env: { GEMINI_API_KEY: '' },
     });
 
@@ -411,16 +420,6 @@ describe('screenAndPersistApplication & screenBatchAndPersist', () => {
     expect(screened.screening_mode).toBe('fallback');
     expect(updates).toHaveLength(1);
     expect(updates[0].payload.cv_extracted_text).toContain('FastAPI');
-
-    // Non-HR applicant cannot re-screen an already-screened application
-    await expect(
-      screenAndPersistApplication(fakeClient, appId, ownerApplicant, { env: { GEMINI_API_KEY: '' } }),
-    ).rejects.toMatchObject({ status: 403 });
-
-    // Unrelated applicant gets 403
-    await expect(
-      screenAndPersistApplication(fakeClient, appId, otherApplicant, { env: { GEMINI_API_KEY: '' } }),
-    ).rejects.toMatchObject({ status: 403 });
   });
 
   it('menjalankan batch screening khusus HR untuk semua lamaran Pending dan menolak non-HR (403)', async () => {

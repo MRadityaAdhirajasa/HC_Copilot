@@ -122,6 +122,71 @@ AS $$
     );
 $$;
 
+-- Helper SECURITY DEFINER untuk cek apakah path CV masih tertaut ke lamaran milik pemanggil
+CREATE OR REPLACE FUNCTION public.is_own_cv_path_linked(path TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.applications
+        WHERE cv_file_path = path
+          AND applicant_id = auth.uid()
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_own_cv_path_linked(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_own_cv_path_linked(TEXT) TO authenticated;
+
+-- RPC khusus pelamar: hanya mengembalikan metadata lamaran milik sendiri tanpa skor/status evaluasi HR
+CREATE OR REPLACE FUNCTION public.get_my_applications()
+RETURNS TABLE (
+    id UUID,
+    job_id UUID,
+    applicant_id UUID,
+    applicant_name TEXT,
+    applicant_email TEXT,
+    portfolio_url TEXT,
+    years_experience INT,
+    cv_file_path TEXT,
+    cv_file_name TEXT,
+    created_at TIMESTAMPTZ,
+    job_title TEXT,
+    job_department TEXT,
+    job_location TEXT,
+    job_employment_type TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT
+        a.id,
+        a.job_id,
+        a.applicant_id,
+        a.applicant_name,
+        a.applicant_email,
+        a.portfolio_url,
+        a.years_experience,
+        a.cv_file_path,
+        a.cv_file_name,
+        a.created_at,
+        j.title AS job_title,
+        j.department AS job_department,
+        j.location AS job_location,
+        j.employment_type AS job_employment_type
+    FROM public.applications a
+    LEFT JOIN public.jobs j ON j.id = a.job_id
+    WHERE a.applicant_id = auth.uid()
+    ORDER BY a.created_at DESC;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_my_applications() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_applications() TO authenticated;
+
 -- 8. Row Level Security (RLS)
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jobs ENABLE ROW LEVEL SECURITY;
@@ -163,9 +228,18 @@ CREATE POLICY "Hanya HR yang dapat menghapus lowongan"
 
 -- Policies: applications
 DROP POLICY IF EXISTS "Pelamar melihat lamaran sendiri, HR melihat semua lamaran" ON public.applications;
-CREATE POLICY "Pelamar melihat lamaran sendiri, HR melihat semua lamaran"
+DROP POLICY IF EXISTS "HR melihat semua lamaran, pelamar hanya melihat lamaran belum dinilai" ON public.applications;
+CREATE POLICY "HR melihat semua lamaran, pelamar hanya melihat lamaran belum dinilai"
     ON public.applications FOR SELECT
-    USING (applicant_id = auth.uid() OR public.is_hr());
+    USING (
+        public.is_hr()
+        OR (
+            applicant_id = auth.uid()
+            AND status = 'Pending'
+            AND technical_score IS NULL
+            AND screened_at IS NULL
+        )
+    );
 
 DROP POLICY IF EXISTS "Pelamar hanya dapat melamar atas nama sendiri pada lowongan open" ON public.applications;
 CREATE POLICY "Pelamar hanya dapat melamar atas nama sendiri pada lowongan open"
@@ -222,8 +296,5 @@ CREATE POLICY "Pelamar hapus CV orphan di foldernya sendiri"
     USING (
         bucket_id = 'cvs'
         AND (storage.foldername(name))[1] = auth.uid()::text
-        AND NOT EXISTS (
-            SELECT 1 FROM public.applications
-            WHERE cv_file_path = name
-        )
+        AND NOT public.is_own_cv_path_linked(name)
     );

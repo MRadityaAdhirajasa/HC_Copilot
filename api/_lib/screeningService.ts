@@ -169,14 +169,8 @@ export async function screenAndPersistApplication(
 
   const application = row as unknown as ApplicationRecord;
 
-  const isHr = authUser.role === 'hr';
-  const isOwner = application.applicant_id === authUser.userId;
-
-  if (!isHr && !isOwner) {
-    throw new HttpError(403, 'Anda tidak memiliki akses untuk memproses lamaran ini.');
-  }
-  if (!isHr && application.status !== 'Pending') {
-    throw new HttpError(403, 'Hanya HR yang dapat menjalankan screening ulang.');
+  if (authUser.role !== 'hr') {
+    throw new HttpError(403, 'Hanya HR yang dapat menjalankan dan melihat hasil screening.');
   }
 
   const job = unwrapJoinedJob(application.job);

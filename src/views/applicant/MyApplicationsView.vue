@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import AppLayout from '@/components/AppLayout.vue';
-import StatusBadge from '@/components/StatusBadge.vue';
 import { useApplications } from '@/composables/useApplications';
 import { useToast } from '@/composables/useToast';
 import type { Application } from '@/types';
@@ -42,7 +41,7 @@ onMounted(async () => {
             Lamaran Saya
           </h1>
           <p class="mt-1.5 text-sm text-text-muted">
-            Pantau status lamaran yang telah Anda kirimkan dan unduh kembali berkas CV yang Anda unggah.
+            Lihat riwayat lamaran yang telah Anda kirimkan dan unduh kembali berkas CV yang Anda unggah.
           </p>
         </div>
 
@@ -68,7 +67,12 @@ onMounted(async () => {
               <h2 class="font-headline text-lg font-semibold text-text-primary">
                 {{ app.job?.title || 'Lowongan' }}
               </h2>
-              <StatusBadge :status="app.status" friendly-pending />
+              <span
+                role="status"
+                class="inline-flex items-center whitespace-nowrap rounded-full bg-primary-soft px-3 py-1 font-label text-xs font-semibold text-on-primary-soft"
+              >
+                Dalam Peninjauan
+              </span>
             </div>
             <p class="text-[13px] text-text-muted tabular-nums">
               {{ app.job?.department || '—' }} &middot; {{ app.job?.location || '—' }} &middot; Tanggal Melamar:
