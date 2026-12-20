@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #2563EB;
+  --color-on-primary: #FFFFFF;
+  --color-primary-hover: #1D4ED8;
+  --color-primary-soft: #EFF6FF;
+  --color-on-primary-soft: #1E40AF;
+  --color-primary-border: #BFDBFE;
+  --color-navy: #0F172A;
+  --color-on-navy: #FFFFFF;
+  --color-canvas: #F8FAFC;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F1F5F9;
+  --color-on-surface-subtle: #334155;
+  --color-text-primary: #0F172A;
+  --color-text-muted: #475569;
+  --color-text-subtle: #64748B;
+  --color-border: #E2E8F0;
+  --color-border-strong: #CBD5E1;
+  --color-error: #DC2626;
+  --color-error-soft: #FEE2E2;
+  --color-on-error-soft: #991B1B;
+  --color-status-strong-hire: #DCFCE7;
+  --color-on-status-strong-hire: #166534;
+  --color-status-hire: #DBEAFE;
+  --color-on-status-hire: #1E40AF;
+  --color-status-no-go: #FEE2E2;
+  --color-on-status-no-go: #991B1B;
+  --color-status-pending: #FEF3C7;
+  --color-on-status-pending: #92400E;
+  --color-mode-fallback: #F1F5F9;
+  --color-on-mode-fallback: #334155;
+  --color-mode-ai: #EDE9FE;
+  --color-on-mode-ai: #5B21B6;
+
+  --font-display: "Wix Madefor Display", system-ui, sans-serif;
+  --font-headline: "Wix Madefor Display", system-ui, sans-serif;
+  --font-body: "Radio Canada Big", system-ui, sans-serif;
+  --font-label: "Radio Canada Big", system-ui, sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, monospace;
+
+  --radius-sm: 6px;
+  --radius-DEFAULT: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: middle;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}

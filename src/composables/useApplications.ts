@@ -1,0 +1,315 @@
+import { ref } from 'vue';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { INITIAL_DEMO_APPLICATIONS, openDemoCvPreview } from '@/lib/demoData';
+import { evaluateCandidateFallback } from '@/lib/fallbackScorer';
+import { useAuth } from '@/composables/useAuth';
+import { useJobs } from '@/composables/useJobs';
+import type { Application, ScreeningMode } from '@/types';
+
+const applications = ref<Application[]>(
+  isSupabaseConfigured ? [] : INITIAL_DEMO_APPLICATIONS.map((a) => ({ ...a })),
+);
+const loading = ref(false);
+const screeningLoadingId = ref<string | null>(null);
+const batchScreeningLoading = ref(false);
+const screeningMode = ref<ScreeningMode>('fallback');
+const screeningModel = ref<string>('gemini-2.5-flash');
+
+function attachJobMetadata(items: Application[]): Application[] {
+  const { jobs } = useJobs();
+  return items.map((app) => {
+    if (app.job) return app;
+    const found = jobs.value.find((j) => j.id === app.job_id);
+    return found
+      ? {
+          ...app,
+          job: {
+            id: found.id,
+            title: found.title,
+            department: found.department,
+            location: found.location,
+            employment_type: found.employment_type,
+          },
+        }
+      : app;
+  });
+}
+
+export function useApplications() {
+  const { profile, getAccessToken } = useAuth();
+  const { jobs } = useJobs();
+
+  async function fetchScreeningHealth(): Promise<void> {
+    if (!supabase) return;
+    try {
+      const res = await fetch('/api/health');
+      if (!res.ok) return;
+      const body = (await res.json()) as { screening_mode?: ScreeningMode; model?: string };
+      if (body.screening_mode === 'ai' || body.screening_mode === 'gemini' || body.screening_mode === 'fallback') {
+        screeningMode.value = body.screening_mode;
+      }
+      if (body.model) screeningModel.value = body.model;
+    } catch {
+      // Keep current mode if /api/health is unavailable during local frontend-only dev
+    }
+  }
+
+  function setDemoScreeningMode(mode: ScreeningMode): void {
+    screeningMode.value = mode;
+  }
+
+  async function fetchMyApplications(): Promise<Application[]> {
+    loading.value = true;
+    try {
+      if (supabase && profile.value) {
+        const { data, error } = await supabase
+          .from('applications')
+          .select('*, job:jobs(id, title, department, location, employment_type)')
+          .eq('applicant_id', profile.value.id)
+          .order('created_at', { ascending: false });
+        if (error) throw new Error(error.message);
+        applications.value = (data as Application[]) ?? [];
+        return applications.value;
+      }
+      const userId = profile.value?.id;
+      return attachJobMetadata(applications.value.filter((a) => a.applicant_id === userId));
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  async function fetchAllApplications(filters?: { jobId?: string; status?: string }): Promise<Application[]> {
+    loading.value = true;
+    try {
+      if (supabase) {
+        let query = supabase
+          .from('applications')
+          .select('*, job:jobs(id, title, department, location, employment_type)')
+          .order('created_at', { ascending: false });
+        if (filters?.jobId) query = query.eq('job_id', filters.jobId);
+        if (filters?.status) query = query.eq('status', filters.status);
+        const { data, error } = await query;
+        if (error) throw new Error(error.message);
+        applications.value = (data as Application[]) ?? [];
+        return applications.value;
+      }
+      const enriched = attachJobMetadata(applications.value);
+      applications.value = enriched;
+      return enriched.filter((a) => {
+        if (filters?.jobId && a.job_id !== filters.jobId) return false;
+        if (filters?.status && a.status !== filters.status) return false;
+        return true;
+      });
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  function hasApplied(jobId: string): boolean {
+    if (!profile.value) return false;
+    return applications.value.some((a) => a.job_id === jobId && a.applicant_id === profile.value!.id);
+  }
+
+  async function submitApplication(input: {
+    jobId: string;
+    applicantName: string;
+    yearsExperience: number;
+    portfolioUrl: string;
+    cvFile: File;
+  }): Promise<Application> {
+    if (!profile.value) throw new Error('Silakan masuk terlebih dahulu untuk melamar.');
+    if (hasApplied(input.jobId)) {
+      throw new Error('Anda sudah pernah melamar posisi ini.');
+    }
+
+    if (supabase) {
+      const ext = input.cvFile.name.toLowerCase().endsWith('.txt') ? 'txt' : 'pdf';
+      const storagePath = `${profile.value.id}/${input.jobId}_${Date.now()}.${ext}`;
+      const { error: uploadErr } = await supabase.storage
+        .from('cvs')
+        .upload(storagePath, input.cvFile, { upsert: false });
+      if (uploadErr) throw new Error(`Gagal mengunggah CV: ${uploadErr.message}`);
+
+      const { data, error: insertErr } = await supabase
+        .from('applications')
+        .insert({
+          job_id: input.jobId,
+          applicant_id: profile.value.id,
+          applicant_name: input.applicantName.trim() || profile.value.full_name,
+          applicant_email: profile.value.email,
+          portfolio_url: input.portfolioUrl.trim() || null,
+          years_experience: input.yearsExperience,
+          cv_file_path: storagePath,
+          cv_file_name: input.cvFile.name,
+          status: 'Pending',
+        })
+        .select('*, job:jobs(id, title, department, location, employment_type)')
+        .single();
+
+      if (insertErr || !data) {
+        // Cleanup orphan file if DB insert fails (e.g., duplicate constraint)
+        await supabase.storage.from('cvs').remove([storagePath]);
+        if (insertErr?.code === '23505') {
+          throw new Error('Anda sudah melamar posisi ini sebelumnya.');
+        }
+        throw new Error(insertErr?.message || 'Gagal mengirim lamaran.');
+      }
+
+      const created = data as Application;
+      applications.value = [created, ...applications.value];
+      return created;
+    }
+
+    // Demo mode: read .txt content directly or synthesize clean text preview for uploaded .pdf
+    let extractedText = `${input.applicantName} (${input.yearsExperience} tahun pengalaman). File CV: ${input.cvFile.name}.`;
+    if (input.cvFile.name.toLowerCase().endsWith('.txt')) {
+      extractedText = await input.cvFile.text();
+    }
+
+    const job = jobs.value.find((j) => j.id === input.jobId);
+    const created: Application = {
+      id: `app-${Date.now()}`,
+      job_id: input.jobId,
+      applicant_id: profile.value.id,
+      applicant_name: input.applicantName.trim() || profile.value.full_name,
+      applicant_email: profile.value.email,
+      portfolio_url: input.portfolioUrl.trim() || null,
+      years_experience: input.yearsExperience,
+      cv_file_path: `demo/${profile.value.id}/${input.cvFile.name}`,
+      cv_file_name: input.cvFile.name,
+      cv_extracted_text: extractedText,
+      technical_score: null,
+      matched_skills: [],
+      missing_skills: [],
+      summary_reason: null,
+      status: 'Pending',
+      screening_mode: null,
+      screened_at: null,
+      created_at: new Date().toISOString(),
+      job: job
+        ? {
+            id: job.id,
+            title: job.title,
+            department: job.department,
+            location: job.location,
+            employment_type: job.employment_type,
+          }
+        : undefined,
+    };
+    applications.value = [created, ...applications.value];
+    return created;
+  }
+
+  async function openCv(app: Application): Promise<void> {
+    if (supabase) {
+      const { data, error } = await supabase.storage.from('cvs').createSignedUrl(app.cv_file_path, 60);
+      if (error || !data?.signedUrl) {
+        throw new Error(error?.message || 'Gagal membuat tautan unduh CV.');
+      }
+      window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    openDemoCvPreview(app);
+  }
+
+  async function screenApplication(applicationId: string): Promise<Application> {
+    screeningLoadingId.value = applicationId;
+    try {
+      if (supabase) {
+        const token = await getAccessToken();
+        const res = await fetch('/api/screen', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ application_id: applicationId }),
+        });
+        if (!res.ok) {
+          const err = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(err.error || 'Gagal menjalankan screening kandidat.');
+        }
+        const result = (await res.json()) as Partial<Application>;
+        applications.value = applications.value.map((a) => (a.id === applicationId ? { ...a, ...result } : a));
+        const updated = applications.value.find((a) => a.id === applicationId);
+        if (!updated) throw new Error('Data lamaran tidak ditemukan.');
+        return updated;
+      }
+
+      // Demo mode deterministic evaluation using current selected screeningMode (fallback or gemini)
+      await new Promise((r) => setTimeout(r, 350));
+      const target = applications.value.find((a) => a.id === applicationId);
+      if (!target) throw new Error('Lamaran tidak ditemukan.');
+      const job = jobs.value.find((j) => j.id === target.job_id);
+      if (!job) throw new Error('Lowongan terkait tidak ditemukan.');
+
+      const evalResult = evaluateCandidateFallback(
+        job,
+        target.cv_extracted_text || '',
+        target.years_experience,
+        screeningMode.value,
+      );
+      const updated: Application = {
+        ...target,
+        ...evalResult,
+        screened_at: new Date().toISOString(),
+      };
+      applications.value = applications.value.map((a) => (a.id === applicationId ? updated : a));
+      return updated;
+    } finally {
+      screeningLoadingId.value = null;
+    }
+  }
+
+  async function screenBatchApplications(jobId?: string): Promise<number> {
+    batchScreeningLoading.value = true;
+    try {
+      if (supabase) {
+        const token = await getAccessToken();
+        const res = await fetch('/api/screen-batch', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ job_id: jobId || undefined, include_rescreen: false }),
+        });
+        if (!res.ok) {
+          const err = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(err.error || 'Gagal menjalankan batch screening.');
+        }
+        const data = (await res.json()) as { processed: number };
+        await fetchAllApplications(jobId ? { jobId } : undefined);
+        return data.processed;
+      }
+
+      const targets = applications.value.filter(
+        (a) => a.status === 'Pending' && (!jobId || a.job_id === jobId),
+      );
+      for (const app of targets) {
+        await screenApplication(app.id);
+      }
+      return targets.length;
+    } finally {
+      batchScreeningLoading.value = false;
+    }
+  }
+
+  return {
+    applications,
+    loading,
+    screeningLoadingId,
+    batchScreeningLoading,
+    screeningMode,
+    screeningModel,
+    fetchScreeningHealth,
+    setDemoScreeningMode,
+    fetchMyApplications,
+    fetchAllApplications,
+    hasApplied,
+    submitApplication,
+    openCv,
+    screenApplication,
+    screenBatchApplications,
+  };
+}
