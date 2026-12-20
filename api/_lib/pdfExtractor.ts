@@ -1,5 +1,3 @@
-import { PDFParse } from 'pdf-parse';
-
 export const MAX_CV_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export class PdfExtractionError extends Error {
@@ -61,9 +59,9 @@ export async function extractTextFromCv(
     throw new PdfExtractionError('Format file CV tidak didukung. Gunakan PDF (.pdf) atau teks (.txt).');
   }
 
-  const parser = new PDFParse({ data: bytes });
   try {
-    const parsed = await parser.getText();
+    const { extractText } = await import('unpdf');
+    const parsed = await extractText(bytes, { mergePages: true });
     const cleaned = normalizeExtractedText(parsed.text || '');
     if (!cleaned) {
       throw new PdfExtractionError(
@@ -74,7 +72,5 @@ export async function extractTextFromCv(
   } catch (err) {
     if (err instanceof PdfExtractionError) throw err;
     throw new PdfExtractionError('File CV PDF rusak atau tidak dapat dibaca.');
-  } finally {
-    await parser.destroy().catch(() => {});
   }
 }
