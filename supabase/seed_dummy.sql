@@ -66,7 +66,7 @@ SELECT
     'andi.pratama@demo.mail',
     'https://github.com/andipratama-demo',
     3,
-    'seed/CV_Andi_Pratama.pdf',
+    p.id::text || '/CV_Andi_Pratama.pdf',
     'CV_Andi_Pratama.pdf',
     'Andi Pratama — Backend Software Engineer (3 tahun pengalaman). Skill Utama: Python, FastAPI, Django, PostgreSQL, REST API, Docker, Redis, Git, Linux. Pengalaman: Backend Developer di FinTech Nusantara (2023–2026) — merancang REST API pembayaran menggunakan FastAPI dan PostgreSQL untuk 50.000+ pengguna aktif, mengelola caching Redis, containerization dengan Docker, serta workflow Git pull request.',
     'Pending'
@@ -87,7 +87,7 @@ SELECT
     'sari.dewi@demo.mail',
     'https://github.com/saridewi-demo',
     2,
-    'seed/CV_Sari_Dewi_Kusuma.pdf',
+    p.id::text || '/CV_Sari_Dewi_Kusuma.pdf',
     'CV_Sari_Dewi_Kusuma.pdf',
     'Sari Dewi Kusuma — Frontend Developer (2 tahun pengalaman). Skill Utama: Vue.js, JavaScript, HTML5, CSS3, Tailwind CSS, Vite, REST API, Figma. Pengalaman: Frontend Engineer di TokoCepat E-Commerce (2024–2026) — membangun halaman katalog & checkout berbasis Vue 3 dan Vite dengan styling Tailwind CSS, integrasi REST API pembayaran, serta meningkatkan skor performa halaman sebesar 35%.',
     'Pending'
@@ -108,7 +108,7 @@ SELECT
     'ahmad.fauzi@demo.mail',
     'https://github.com/ahmadfauzi-demo',
     1,
-    'seed/CV_Ahmad_Fauzi.pdf',
+    p.id::text || '/CV_Ahmad_Fauzi.pdf',
     'CV_Ahmad_Fauzi.pdf',
     'Ahmad Fauzi — Junior Web Developer (1 tahun pengalaman). Skill Utama: PHP, Laravel, MySQL, WordPress, jQuery, HTML, CSS, Git. Pengalaman: Web Developer di Digital Agency Surabaya (2025–2026) — membuat website company profile WordPress dan aplikasi CRUD inventory sederhana dengan Laravel serta MySQL.',
     'Pending'

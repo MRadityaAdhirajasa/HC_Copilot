@@ -16,13 +16,14 @@ const { jobs, fetchJobs } = useJobs();
 const {
   applications,
   loading,
+  downloadingCvId,
   screeningLoadingId,
   batchScreeningLoading,
   screeningMode,
   screeningModel,
   fetchAllApplications,
   fetchScreeningHealth,
-  openCv,
+  downloadCv,
   screenApplication,
   screenBatchApplications,
 } = useApplications();
@@ -91,9 +92,10 @@ async function handleRescreen(app: Application) {
 
 async function handleDownloadCv(app: Application) {
   try {
-    await openCv(app);
+    const fileName = await downloadCv(app);
+    addToast(`Mengunduh ${fileName}`, 'success');
   } catch (err) {
-    addToast(err instanceof Error ? err.message : 'Gagal membuka CV kandidat.', 'error');
+    addToast(err instanceof Error ? err.message : 'Gagal mengunduh CV kandidat.', 'error');
   }
 }
 
@@ -253,10 +255,18 @@ onMounted(async () => {
                     </button>
                     <button
                       type="button"
-                      class="whitespace-nowrap rounded border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text-primary transition-colors hover:bg-surface-subtle"
+                      :disabled="downloadingCvId === app.id"
+                      class="inline-flex items-center gap-1 whitespace-nowrap rounded border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text-primary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-60"
                       @click="handleDownloadCv(app)"
                     >
-                      CV
+                      <span
+                        class="material-symbols-outlined text-[15px] text-primary"
+                        :class="{ 'animate-spin': downloadingCvId === app.id }"
+                        aria-hidden="true"
+                      >
+                        {{ downloadingCvId === app.id ? 'progress_activity' : 'download' }}
+                      </span>
+                      {{ downloadingCvId === app.id ? 'Mengunduh...' : 'Unduh CV' }}
                     </button>
                   </div>
                 </td>
@@ -271,6 +281,7 @@ onMounted(async () => {
     <CandidateDetailDrawer
       :application="selectedApplication"
       :open="Boolean(selectedApplication)"
+      :downloading-cv="Boolean(selectedApplication && downloadingCvId === selectedApplication.id)"
       :rescreening="Boolean(selectedApplication && screeningLoadingId === selectedApplication.id)"
       :ai-model="screeningModel"
       @close="selectedAppId = null"

@@ -8,18 +8,63 @@ import { useToast } from '@/composables/useToast';
 
 const route = useRoute();
 const router = useRouter();
-const { login, isSupabaseConfigured } = useAuth();
+const { login } = useAuth();
 const { addToast } = useToast();
+
+interface DemoAccount {
+  label: string;
+  roleBadge: string;
+  subtitle: string;
+  email: string;
+  password: string;
+  isHr?: boolean;
+}
+
+// shortcut: hardcoded demo credentials for live presentation; remove before production launch with real tenant data
+const DEMO_ACCOUNTS: DemoAccount[] = [
+  {
+    label: 'Rina HR Lead',
+    roleBadge: 'HR',
+    subtitle: 'Portal HR · Kelola lowongan & screening',
+    email: 'hr@nusantaratech.demo',
+    password: 'DemoHR123!',
+    isHr: true,
+  },
+  {
+    label: 'Andi Pratama',
+    roleBadge: 'Pelamar 1',
+    subtitle: 'Backend Engineer · 3 thn (Strong Hire)',
+    email: 'andi.pratama@demo.mail',
+    password: 'DemoUser123!',
+  },
+  {
+    label: 'Sari Dewi Kusuma',
+    roleBadge: 'Pelamar 2',
+    subtitle: 'Frontend Vue.js · 2 thn (Hire)',
+    email: 'sari.dewi@demo.mail',
+    password: 'DemoUser123!',
+  },
+  {
+    label: 'Ahmad Fauzi',
+    roleBadge: 'Pelamar 3',
+    subtitle: 'Junior Web Dev · 1 thn (No Go)',
+    email: 'ahmad.fauzi@demo.mail',
+    password: 'DemoUser123!',
+  },
+];
 
 const email = ref('');
 const password = ref('');
 const showPassword = ref(false);
+const showDemoPanel = ref(false);
+const activeDemoEmail = ref<string | null>(null);
 const submitting = ref(false);
 const errorMessage = ref<string | null>(null);
 
 async function submitLogin(customEmail?: string, customPassword?: string) {
   errorMessage.value = null;
   submitting.value = true;
+  activeDemoEmail.value = customEmail ?? null;
   try {
     const loggedIn = await login(customEmail ?? email.value, customPassword ?? password.value);
     addToast(`Selamat datang kembali, ${loggedIn.full_name}.`, 'success');
@@ -33,6 +78,7 @@ async function submitLogin(customEmail?: string, customPassword?: string) {
     errorMessage.value = err instanceof Error ? err.message : 'Gagal masuk ke portal.';
   } finally {
     submitting.value = false;
+    activeDemoEmail.value = null;
   }
 }
 </script>
@@ -123,28 +169,67 @@ async function submitLogin(customEmail?: string, customPassword?: string) {
           </button>
         </form>
 
-        <!-- Quick Demo Access (only when Supabase env vars are not configured yet) -->
-        <div
-          v-if="!isSupabaseConfigured"
-          class="mt-5 rounded-md border border-border bg-canvas p-3.5"
-        >
-          <p class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
-            Mode Preview Lokal (Tanpa Supabase Key)
-          </p>
-          <div class="mt-2.5 grid grid-cols-2 gap-2">
+        <!-- Fast Login Demo -->
+        <div class="mt-4">
+          <button
+            type="button"
+            :aria-expanded="showDemoPanel"
+            aria-controls="demo-fast-login-panel"
+            :disabled="submitting"
+            class="inline-flex w-full items-center justify-center gap-2 rounded border border-primary-border bg-primary-soft/60 px-4 py-2.5 text-sm font-semibold text-on-primary-soft transition-colors duration-150 hover:bg-primary-soft disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            @click="showDemoPanel = !showDemoPanel"
+          >
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">bolt</span>
+            <span>DEMO</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+              {{ showDemoPanel ? 'expand_less' : 'expand_more' }}
+            </span>
+          </button>
+
+          <div
+            v-if="showDemoPanel"
+            id="demo-fast-login-panel"
+            class="mt-3 flex flex-col gap-2 rounded-md border border-border bg-canvas p-3"
+          >
+            <p class="px-1 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+              Fast Login Akun Demo (1 HR &middot; 3 Pelamar)
+            </p>
             <button
+              v-for="account in DEMO_ACCOUNTS"
+              :key="account.email"
               type="button"
-              class="rounded border border-primary-border bg-primary-soft px-3 py-1.5 text-xs font-semibold text-on-primary-soft transition-colors hover:bg-status-hire"
-              @click="submitLogin('hr@nusantaratech.demo', 'DemoHR123!')"
+              :disabled="submitting"
+              class="flex w-full items-center justify-between gap-3 rounded border px-3 py-2.5 text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              :class="
+                account.isHr
+                  ? 'border-primary-border bg-primary-soft/50 hover:bg-primary-soft'
+                  : 'border-border bg-surface hover:bg-surface-subtle'
+              "
+              @click="submitLogin(account.email, account.password)"
             >
-              Masuk sebagai HR
-            </button>
-            <button
-              type="button"
-              class="rounded border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text-primary transition-colors hover:bg-surface-subtle"
-              @click="submitLogin('andi.pratama@demo.mail', 'DemoUser123!')"
-            >
-              Masuk Pelamar
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="truncate text-xs font-semibold text-text-primary">{{ account.label }}</span>
+                  <span
+                    class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                    :class="
+                      account.isHr
+                        ? 'bg-primary text-on-primary'
+                        : 'bg-surface-subtle text-on-surface-subtle'
+                    "
+                  >
+                    {{ account.roleBadge }}
+                  </span>
+                </div>
+                <p class="mt-0.5 truncate text-[11px] text-text-muted">{{ account.subtitle }}</p>
+              </div>
+              <span
+                class="material-symbols-outlined shrink-0 text-[18px] text-primary"
+                :class="{ 'animate-spin': activeDemoEmail === account.email }"
+                aria-hidden="true"
+              >
+                {{ activeDemoEmail === account.email ? 'progress_activity' : 'login' }}
+              </span>
             </button>
           </div>
         </div>

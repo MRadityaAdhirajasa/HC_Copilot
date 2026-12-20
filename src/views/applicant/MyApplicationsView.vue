@@ -6,7 +6,7 @@ import { useApplications } from '@/composables/useApplications';
 import { useToast } from '@/composables/useToast';
 import type { Application } from '@/types';
 
-const { loading, fetchMyApplications, openCv } = useApplications();
+const { loading, downloadingCvId, fetchMyApplications, downloadCv } = useApplications();
 const { addToast } = useToast();
 
 const myApplications = ref<Application[]>([]);
@@ -21,9 +21,10 @@ function formatDate(iso: string): string {
 
 async function handleDownload(app: Application) {
   try {
-    await openCv(app);
+    const fileName = await downloadCv(app);
+    addToast(`Mengunduh ${fileName}`, 'success');
   } catch (err) {
-    addToast(err instanceof Error ? err.message : 'Gagal membuka CV.', 'error');
+    addToast(err instanceof Error ? err.message : 'Gagal mengunduh CV.', 'error');
   }
 }
 
@@ -82,11 +83,18 @@ onMounted(async () => {
             </span>
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded border border-border bg-surface px-3.5 py-2 text-[13px] font-semibold text-text-primary transition-colors hover:bg-surface-subtle"
+              :disabled="downloadingCvId === app.id"
+              class="inline-flex items-center gap-1.5 rounded border border-border bg-surface px-3.5 py-2 text-[13px] font-semibold text-text-primary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-60"
               @click="handleDownload(app)"
             >
-              <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">download</span>
-              Unduh CV Saya
+              <span
+                class="material-symbols-outlined text-[16px] text-primary"
+                :class="{ 'animate-spin': downloadingCvId === app.id }"
+                aria-hidden="true"
+              >
+                {{ downloadingCvId === app.id ? 'progress_activity' : 'download' }}
+              </span>
+              {{ downloadingCvId === app.id ? 'Mengunduh...' : 'Unduh CV (PDF)' }}
             </button>
           </div>
         </article>

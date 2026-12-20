@@ -86,6 +86,20 @@ export function evaluateCandidateFallback(
 
 export const MAX_CV_SIZE_MB = 5;
 
+export function resolveCvContentType(fileName?: string | null, filePath?: string | null): 'application/pdf' | 'text/plain' {
+  const ref = (fileName || filePath || '').trim().toLowerCase();
+  return ref.endsWith('.txt') ? 'text/plain' : 'application/pdf';
+}
+
+export function resolveCvDownloadName(cvFileName?: string | null, cvFilePath?: string | null): string {
+  const raw = (cvFileName || cvFilePath?.split('/').pop() || '').trim();
+  const cleaned = raw.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, '_').replace(/^\.+/, '');
+  if (!cleaned) return 'CV.pdf';
+  const lower = cleaned.toLowerCase();
+  if (lower.endsWith('.pdf') || lower.endsWith('.txt')) return cleaned;
+  return `${cleaned}.pdf`;
+}
+
 export function validateCvFile(file: { name: string; size: number; type?: string }): string | null {
   const lower = file.name.toLowerCase();
   const validExt = lower.endsWith('.pdf') || lower.endsWith('.txt');

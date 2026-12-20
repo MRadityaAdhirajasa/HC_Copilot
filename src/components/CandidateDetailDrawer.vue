@@ -6,6 +6,7 @@ import type { Application } from '@/types';
 const props = defineProps<{
   application: Application | null;
   open: boolean;
+  downloadingCv?: boolean;
   rescreening: boolean;
   aiModel?: string;
 }>();
@@ -66,6 +67,10 @@ function isAllRequiredMatched(app: Application): boolean {
               >
                 {{ application.portfolio_url.replace(/^https?:\/\//, '') }}
               </a>
+            </div>
+            <div class="mt-2 inline-flex max-w-full items-center gap-1.5 rounded border border-border bg-canvas px-2.5 py-1 font-mono text-[11px] text-text-primary">
+              <span class="material-symbols-outlined shrink-0 text-[15px] text-primary" aria-hidden="true">description</span>
+              <span class="truncate">{{ application.cv_file_name }}</span>
             </div>
           </div>
 
@@ -187,11 +192,18 @@ function isAllRequiredMatched(app: Application): boolean {
         <footer class="flex items-center gap-3 border-t border-border px-6 py-4">
           <button
             type="button"
-            class="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded border border-border bg-surface px-3.5 py-2.5 text-[13px] font-semibold text-text-primary transition-colors duration-150 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            :disabled="downloadingCv"
+            class="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded border border-border bg-surface px-3.5 py-2.5 text-[13px] font-semibold text-text-primary transition-colors duration-150 hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             @click="emit('downloadCv', application)"
           >
-            <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">download</span>
-            Buka / Unduh CV (PDF)
+            <span
+              class="material-symbols-outlined text-[18px] text-primary"
+              :class="{ 'animate-spin': downloadingCv }"
+              aria-hidden="true"
+            >
+              {{ downloadingCv ? 'progress_activity' : 'download' }}
+            </span>
+            {{ downloadingCv ? 'Mengunduh CV...' : 'Unduh CV (PDF)' }}
           </button>
 
           <button

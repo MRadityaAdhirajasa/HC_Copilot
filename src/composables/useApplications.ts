@@ -1,7 +1,16 @@
 import { ref } from 'vue';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { INITIAL_DEMO_APPLICATIONS, openDemoCvPreview } from '@/lib/demoData';
-import { evaluateCandidateFallback } from '@/lib/fallbackScorer';
+import {
+  buildDemoCvFallbackBlob,
+  getDemoCvFile,
+  INITIAL_DEMO_APPLICATIONS,
+  saveDemoCvFile,
+} from '@/lib/demoData';
+import {
+  evaluateCandidateFallback,
+  resolveCvContentType,
+  resolveCvDownloadName,
+} from '@/lib/fallbackScorer';
 import { useAuth } from '@/composables/useAuth';
 import { useJobs } from '@/composables/useJobs';
 import type { Application, ScreeningMode } from '@/types';
@@ -10,7 +19,20 @@ const applications = ref<Application[]>(
   isSupabaseConfigured ? [] : INITIAL_DEMO_APPLICATIONS.map((a) => ({ ...a })),
 );
 const loading = ref(false);
+const downloadingCvId = ref<string | null>(null);
 const screeningLoadingId = ref<string | null>(null);
+
+function triggerBlobDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 const batchScreeningLoading = ref(false);
 const screeningMode = ref<ScreeningMode>('fallback');
 const screeningModel = ref<string>('gemini-2.5-flash');
@@ -123,11 +145,12 @@ export function useApplications() {
     }
 
     if (supabase) {
-      const ext = input.cvFile.name.toLowerCase().endsWith('.txt') ? 'txt' : 'pdf';
+      const contentType = resolveCvContentType(input.cvFile.name);
+      const ext = contentType === 'text/plain' ? 'txt' : 'pdf';
       const storagePath = `${profile.value.id}/${input.jobId}_${Date.now()}.${ext}`;
       const { error: uploadErr } = await supabase.storage
         .from('cvs')
-        .upload(storagePath, input.cvFile, { upsert: false });
+        .upload(storagePath, input.cvFile, { contentType, upsert: false });
       if (uploadErr) throw new Error(`Gagal mengunggah CV: ${uploadErr.message}`);
 
       const { data, error: insertErr } = await supabase
@@ -167,6 +190,9 @@ export function useApplications() {
     }
 
     const job = jobs.value.find((j) => j.id === input.jobId);
+    const demoStoragePath = `demo/${profile.value.id}/${input.jobId}_${Date.now()}_${input.cvFile.name}`;
+    saveDemoCvFile(demoStoragePath, input.cvFile);
+
     const created: Application = {
       id: `app-${Date.now()}`,
       job_id: input.jobId,
@@ -175,7 +201,7 @@ export function useApplications() {
       applicant_email: profile.value.email,
       portfolio_url: input.portfolioUrl.trim() || null,
       years_experience: input.yearsExperience,
-      cv_file_path: `demo/${profile.value.id}/${input.cvFile.name}`,
+      cv_file_path: demoStoragePath,
       cv_file_name: input.cvFile.name,
       cv_extracted_text: extractedText,
       technical_score: null,
@@ -200,16 +226,47 @@ export function useApplications() {
     return created;
   }
 
-  async function openCv(app: Application): Promise<void> {
-    if (supabase) {
-      const { data, error } = await supabase.storage.from('cvs').createSignedUrl(app.cv_file_path, 60);
-      if (error || !data?.signedUrl) {
-        throw new Error(error?.message || 'Gagal membuat tautan unduh CV.');
-      }
-      window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
-      return;
+  async function downloadCv(app: Application): Promise<string> {
+    if (!app.cv_file_path) {
+      throw new Error('Berkas CV tidak tersedia untuk lamaran ini.');
     }
-    openDemoCvPreview(app);
+
+    const fileName = resolveCvDownloadName(app.cv_file_name, app.cv_file_path);
+    const mimeType = resolveCvContentType(fileName, app.cv_file_path);
+
+    downloadingCvId.value = app.id;
+    try {
+      if (supabase) {
+        const { data, error } = await supabase.storage.from('cvs').download(app.cv_file_path);
+        if (error || !data) {
+          const msg = (error?.message || '').trim();
+          const status =
+            (error as { statusCode?: string | number; status?: number } | null)?.statusCode ??
+            (error as { status?: number } | null)?.status;
+          if (/not\s*found/i.test(msg) || status === 404 || status === '404' || !msg || msg === '{}') {
+            throw new Error('File CV belum tersedia di penyimpanan Supabase Storage.');
+          }
+          throw new Error(`Gagal mengunduh CV: ${msg}`);
+        }
+
+        const typedBlob = data.type === mimeType ? data : new Blob([data], { type: mimeType });
+        triggerBlobDownload(typedBlob, fileName);
+        return fileName;
+      }
+
+      const stored = getDemoCvFile(app.cv_file_path);
+      if (stored) {
+        const typedBlob = stored.type === mimeType ? stored : new Blob([stored], { type: mimeType });
+        triggerBlobDownload(typedBlob, fileName);
+        return fileName;
+      }
+
+      const fallback = buildDemoCvFallbackBlob(app);
+      triggerBlobDownload(fallback.blob, fallback.fileName);
+      return fallback.fileName;
+    } finally {
+      downloadingCvId.value = null;
+    }
   }
 
   async function screenApplication(applicationId: string): Promise<Application> {
@@ -298,6 +355,7 @@ export function useApplications() {
   return {
     applications,
     loading,
+    downloadingCvId,
     screeningLoadingId,
     batchScreeningLoading,
     screeningMode,
@@ -308,7 +366,8 @@ export function useApplications() {
     fetchAllApplications,
     hasApplied,
     submitApplication,
-    openCv,
+    downloadCv,
+    openCv: downloadCv,
     screenApplication,
     screenBatchApplications,
   };

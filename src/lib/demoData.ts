@@ -190,7 +190,17 @@ export const INITIAL_DEMO_APPLICATIONS: Application[] = [
   },
 ];
 
-export function openDemoCvPreview(app: Application): void {
+const demoCvFiles = new Map<string, Blob>();
+
+export function saveDemoCvFile(path: string, file: Blob): void {
+  demoCvFiles.set(path, file);
+}
+
+export function getDemoCvFile(path: string): Blob | null {
+  return demoCvFiles.get(path) ?? null;
+}
+
+export function buildDemoCvFallbackBlob(app: Application): { blob: Blob; fileName: string } {
   const content = [
     `CV Ringkas (Demo Mode) — ${app.applicant_name}`,
     `Email: ${app.applicant_email}`,
@@ -204,8 +214,9 @@ export function openDemoCvPreview(app: Application): void {
     .filter(Boolean)
     .join('\n');
 
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  window.open(url, '_blank', 'noopener,noreferrer');
-  setTimeout(() => URL.revokeObjectURL(url), 15000);
+  const baseName = app.cv_file_name.replace(/\.pdf$/i, '') || 'CV_Demo';
+  return {
+    blob: new Blob([content], { type: 'text/plain;charset=utf-8' }),
+    fileName: `${baseName}.txt`,
+  };
 }

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyTechnicalScore,
   evaluateCandidateFallback,
+  resolveCvContentType,
+  resolveCvDownloadName,
   validateCvFile,
 } from '../src/lib/fallbackScorer';
-import { INITIAL_DEMO_JOBS } from '../src/lib/demoData';
+import { getDemoCvFile, INITIAL_DEMO_JOBS, saveDemoCvFile } from '../src/lib/demoData';
 
 describe('evaluateCandidateFallback (tanpa culture_score)', () => {
   const backendJob = INITIAL_DEMO_JOBS[0];
@@ -63,5 +65,18 @@ describe('evaluateCandidateFallback (tanpa culture_score)', () => {
     expect(validateCvFile({ name: 'cv.docx', size: 1024, type: 'application/msword' })).toBeTruthy();
     expect(validateCvFile({ name: 'huge.pdf', size: 6 * 1024 * 1024, type: 'application/pdf' })).toBeTruthy();
     expect(validateCvFile({ name: 'empty.pdf', size: 0, type: 'application/pdf' })).toBeTruthy();
+  });
+
+  it('menentukan content-type, nama file unduhan aman, dan menyimpan file CV di demo store', () => {
+    expect(resolveCvContentType('CV_Andi_Pratama.pdf')).toBe('application/pdf');
+    expect(resolveCvContentType('resume.TXT')).toBe('text/plain');
+    expect(resolveCvDownloadName('CV_Andi_Pratama.pdf')).toBe('CV_Andi_Pratama.pdf');
+    expect(resolveCvDownloadName('../evil/path:cv')).toBe('_evil_path_cv.pdf');
+    expect(resolveCvDownloadName('', 'user-1/job_123.pdf')).toBe('job_123.pdf');
+
+    const pdfBlob = new Blob(['%PDF-1.4 test'], { type: 'application/pdf' });
+    saveDemoCvFile('demo/user-1/CV_Test.pdf', pdfBlob);
+    expect(getDemoCvFile('demo/user-1/CV_Test.pdf')).toBe(pdfBlob);
+    expect(getDemoCvFile('demo/user-1/missing.pdf')).toBeNull();
   });
 });
